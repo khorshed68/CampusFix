@@ -151,6 +151,8 @@ final class AuthViewModel: ObservableObject {
             let profile = AppUser(name: name.trimmed,
                                   email: email.trimmed.lowercased(),
                                   studentId: studentId.trimmed,
+                                  staffId: nil,
+                                  adminId: nil,
                                   role: .student,
                                   isActive: true)
             do {
@@ -168,14 +170,14 @@ final class AuthViewModel: ObservableObject {
     // MARK: - Profile
 
     /// Returns true on success so the edit screen can close itself.
-    func updateProfile(name: String, studentId: String) async -> Bool {
+    func updateProfile(name: String, idValue: String) async -> Bool {
         errorMessage = nil
-        guard let userId = currentUser?.id else { return false }
+        guard let currentUser = currentUser, let userId = currentUser.id else { return false }
         guard name.trimmed.count >= 3 else {
             errorMessage = "Please enter your full name (at least 3 characters)."
             return false
         }
-        if currentUser?.isStudent == true && studentId.trimmed.isEmpty {
+        if currentUser.isStudent && idValue.trimmed.isEmpty {
             errorMessage = "Please enter your student ID."
             return false
         }
@@ -186,7 +188,8 @@ final class AuthViewModel: ObservableObject {
         do {
             try await firestoreService.updateUserProfile(userId: userId,
                                                          name: name.trimmed,
-                                                         studentId: studentId.trimmed)
+                                                         role: currentUser.role,
+                                                         idValue: idValue.trimmed)
             return true   // the profile listener updates currentUser automatically
         } catch {
             errorMessage = error.localizedDescription

@@ -27,7 +27,7 @@ struct AssignStaffView: View {
     private var filteredStaff: [AppUser] {
         let search = searchText.trimmed.lowercased()
         return userViewModel.activeStaff.filter {
-            search.isEmpty || $0.name.lowercased().contains(search) || $0.studentId.lowercased().contains(search)
+            search.isEmpty || $0.name.lowercased().contains(search) || $0.displayId.lowercased().contains(search)
         }
     }
 
@@ -74,7 +74,7 @@ struct AssignStaffView: View {
                                         .clipShape(Circle())
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(staff.name).foregroundStyle(.primary)
-                                        Text("\(staff.studentId) · \(staff.email)")
+                                        Text("\(staff.displayId) · \(staff.email)")
                                             .font(.caption)
                                             .foregroundStyle(AppTheme.textSecondary)
                                             .lineLimit(1)

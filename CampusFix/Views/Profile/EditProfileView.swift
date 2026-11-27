@@ -13,7 +13,7 @@ struct EditProfileView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
-    @State private var studentId = ""
+    @State private var idValue = ""
 
     var body: some View {
         NavigationStack {
@@ -22,7 +22,7 @@ struct EditProfileView: View {
                     AppTextField(title: "Full Name", iconName: "person.fill", text: $name,
                                  capitalization: .words, contentType: .name)
                     AppTextField(title: authViewModel.currentUser?.role.idFieldLabel ?? "Student ID",
-                                 iconName: "number", text: $studentId,
+                                 iconName: "number", text: $idValue,
                                  keyboard: .asciiCapable, capitalization: .characters)
 
                     Label("Your email and role can only be changed by an administrator.",
@@ -38,7 +38,7 @@ struct EditProfileView: View {
                     PrimaryButton(title: "Save Changes", iconName: "checkmark",
                                   isLoading: authViewModel.isWorking) {
                         Task {
-                            if await authViewModel.updateProfile(name: name, studentId: studentId) {
+                            if await authViewModel.updateProfile(name: name, idValue: idValue) {
                                 dismiss()
                             }
                         }
@@ -59,7 +59,7 @@ struct EditProfileView: View {
                 // Pre-fill the form with the current values.
                 authViewModel.errorMessage = nil
                 name = authViewModel.currentUser?.name ?? ""
-                studentId = authViewModel.currentUser?.studentId ?? ""
+                idValue = authViewModel.currentUser?.displayId ?? ""
             }
         }
     }

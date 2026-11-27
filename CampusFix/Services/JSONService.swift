@@ -39,7 +39,7 @@ enum JSONServiceError: LocalizedError {
 struct JSONService {
     static let shared = JSONService()
 
-    /// Generic loader: works for ANY Decodable type (CampusData, [SampleIssue], ...).
+    /// Generic loader: works for ANY Decodable type (CampusData, ...).
     func load<T: Decodable>(_ type: T.Type, fromFile fileName: String) throws -> T {
         // 1. Locate the file
         guard let url = Bundle.main.url(forResource: fileName, withExtension: "json") else {
@@ -73,14 +73,5 @@ struct JSONService {
             throw JSONServiceError.emptyData(AppConstants.campusDataFile)
         }
         return campusData
-    }
-
-    /// Loads demo complaints used by the admin seed tool.
-    func loadSampleIssues() throws -> [SampleIssue] {
-        let samples = try load([SampleIssue].self, fromFile: AppConstants.sampleIssuesFile)
-        guard !samples.isEmpty else {
-            throw JSONServiceError.emptyData(AppConstants.sampleIssuesFile)
-        }
-        return samples
     }
 }

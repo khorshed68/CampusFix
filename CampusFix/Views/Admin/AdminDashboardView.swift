@@ -11,10 +11,7 @@ import Charts
 struct AdminDashboardView: View {
     @EnvironmentObject private var authViewModel: AuthViewModel
     @ObservedObject var issueViewModel: IssueViewModel
-    @StateObject private var adminViewModel = AdminViewModel()
     @Binding var selectedTab: AdminTab
-
-    @State private var isShowingSeedConfirmation = false
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -33,7 +30,6 @@ struct AdminDashboardView: View {
                     categoryChart
                     highPriorityQueue
                     recentReports
-                    developerTools
                 }
                 .padding(AppTheme.padding)
             }
@@ -45,16 +41,6 @@ struct AdminDashboardView: View {
             }
             .navigationDestination(for: IssueRoute.self) { route in
                 IssueDetailView(issueId: route.issueId)
-            }
-            .confirmationDialog("Add sample complaints?", isPresented: $isShowingSeedConfirmation,
-                                titleVisibility: .visible) {
-                Button("Add Sample Complaints") {
-                    guard let admin = authViewModel.currentUser else { return }
-                    Task { await adminViewModel.seedSampleIssues(admin: admin) }
-                }
-                Button("Cancel", role: .cancel) { }
-            } message: {
-                Text("This loads sample_issues.json and creates real Pending complaints in Firestore for demonstration.")
             }
         }
     }
@@ -218,31 +204,6 @@ struct AdminDashboardView: View {
                 }
             }
         }
-    }
-
-    /// Demo helper so the instructor can see data immediately.
-    private var developerTools: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Demo Tools", systemImage: "hammer.fill")
-                .font(.headline)
-                .foregroundStyle(AppTheme.navy)
-            Text("Creates real complaints in Firestore from the bundled sample_issues.json file.")
-                .font(.caption)
-                .foregroundStyle(AppTheme.textSecondary)
-
-            if let success = adminViewModel.successMessage {
-                MessageBanner(message: success, kind: .success) { adminViewModel.successMessage = nil }
-            }
-            if let error = adminViewModel.errorMessage {
-                MessageBanner(message: error) { adminViewModel.errorMessage = nil }
-            }
-
-            PrimaryButton(title: "Add Sample Complaints", iconName: "square.and.arrow.down.on.square",
-                          style: .outlined, isLoading: adminViewModel.isSeeding) {
-                isShowingSeedConfirmation = true
-            }
-        }
-        .cardStyle()
     }
 
     // MARK: - Helpers

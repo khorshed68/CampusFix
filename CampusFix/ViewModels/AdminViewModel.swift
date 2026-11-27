@@ -5,7 +5,6 @@
 //  Admin-only complaint actions:
 //   - update status / priority / remarks / resolution notes
 //   - assign a complaint to maintenance staff
-//   - demo tool: load sample complaints from sample_issues.json
 //
 //  Every function first checks `actor.can(...)` (app-side authorization).
 //  firestore.rules checks again on the server, so even a modified app
@@ -17,7 +16,6 @@ import Foundation
 @MainActor
 final class AdminViewModel: ObservableObject {
     @Published private(set) var isSaving = false
-    @Published private(set) var isSeeding = false
     @Published var errorMessage: String?
     @Published var successMessage: String?
 
@@ -97,38 +95,6 @@ final class AdminViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             return false
-        }
-    }
-
-    // MARK: - Demo data
-
-    /// Development seed: decodes sample_issues.json and creates one complaint per entry.
-    /// Safe: it only ADDS normal "Pending" complaints.
-    func seedSampleIssues(admin: AppUser) async {
-        errorMessage = nil
-        successMessage = nil
-        guard authorize(admin, for: .seedSampleData), let adminId = admin.id else { return }
-
-        isSeeding = true
-        defer { isSeeding = false }
-
-        do {
-            let samples = try JSONService.shared.loadSampleIssues()
-            for sample in samples {
-                let issue = Issue(title: sample.title,
-                                  description: sample.description,
-                                  category: sample.category,
-                                  building: sample.building,
-                                  location: sample.location,
-                                  priority: sample.priority,
-                                  imageURL: nil,
-                                  reportedBy: adminId,
-                                  reporterName: "\(admin.name) (sample data)")
-                try await firestoreService.createIssue(issue)
-            }
-            successMessage = "Added \(samples.count) sample complaints."
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

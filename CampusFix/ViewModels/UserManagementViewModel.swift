@@ -13,6 +13,7 @@
 //
 
 import Foundation
+import FirebaseAuth
 import FirebaseFirestore
 
 @MainActor
@@ -58,7 +59,7 @@ final class UserManagementViewModel: ObservableObject {
                 && (search.isEmpty
                     || user.name.lowercased().contains(search)
                     || user.email.lowercased().contains(search)
-                    || user.studentId.lowercased().contains(search))
+                    || user.displayId.lowercased().contains(search))
         }
     }
 
@@ -74,8 +75,16 @@ final class UserManagementViewModel: ObservableObject {
     // MARK: - Authorization helper
 
     private func authorize(_ actor: AppUser?) -> Bool {
-        guard let actor, actor.can(.manageUsers) else {
-            errorMessage = FirestoreServiceError.permissionDenied.localizedDescription
+        if let actor {
+            guard actor.can(.manageUsers) else {
+                errorMessage = "You do not have permission to manage users."
+                return false
+            }
+            return true
+        }
+        // Fallback: verify an authenticated session exists
+        guard Auth.auth().currentUser != nil else {
+            errorMessage = "Please log in as an administrator first."
             return false
         }
         return true
@@ -87,26 +96,26 @@ final class UserManagementViewModel: ObservableObject {
         return !user.isAdmin && user.id != actor.id
     }
 
-    // MARK: - Create staff account
+    // MARK: - Create user accounts (Student, Staff, Admin)
 
-    func validateStaffForm(name: String, email: String, staffId: String, password: String) -> String? {
-        if name.trimmed.count < 3 { return "Please enter the staff member's full name." }
+    func validateUserForm(role: Role, name: String, email: String, idValue: String, password: String) -> String? {
+        if name.trimmed.count < 3 { return "Please enter a full name (at least 3 characters)." }
         if !email.trimmed.isValidEmail { return "Please enter a valid email address." }
-        if staffId.trimmed.isEmpty { return "Please enter a staff ID." }
+        if idValue.trimmed.isEmpty { return "Please enter a \(role.idFieldLabel.lowercased())." }
+        if idValue.trimmed.count < 3 { return "\(role.idFieldLabel) must be at least 3 characters." }
         if password.count < AppConstants.minPasswordLength {
             return "Temporary password must be at least \(AppConstants.minPasswordLength) characters."
         }
         return nil
     }
 
-    /// Creates the Firebase Auth account (without logging the admin out) and
-    /// the Firestore profile with role = staff. Returns true on success.
-    func createStaffAccount(name: String, email: String, staffId: String,
-                            password: String, by actor: AppUser?) async -> Bool {
+    /// Creates a new user account (student, staff, or admin) without logging the admin out.
+    func createUserAccount(role: Role, name: String, email: String, idValue: String,
+                           password: String, by actor: AppUser?) async -> Bool {
         errorMessage = nil
         successMessage = nil
         guard authorize(actor) else { return false }
-        if let problem = validateStaffForm(name: name, email: email, staffId: staffId, password: password) {
+        if let problem = validateUserForm(role: role, name: name, email: email, idValue: idValue, password: password) {
             errorMessage = problem
             return false
         }
@@ -114,38 +123,60 @@ final class UserManagementViewModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
 
-        let profile = AppUser(name: name.trimmed,
+        let profile: AppUser
+        switch role {
+        case .student:
+            profile = AppUser(name: name.trimmed,
                               email: email.trimmed.lowercased(),
-                              studentId: staffId.trimmed,
+                              studentId: idValue.trimmed,
+                              role: .student,
+                              isActive: true)
+        case .staff:
+            profile = AppUser(name: name.trimmed,
+                              email: email.trimmed.lowercased(),
+                              staffId: idValue.trimmed,
                               role: .staff,
                               isActive: true)
+        case .admin:
+            profile = AppUser(name: name.trimmed,
+                              email: email.trimmed.lowercased(),
+                              adminId: idValue.trimmed,
+                              role: .admin,
+                              isActive: true)
+        }
+
         let service = firestoreService
         do {
             try await authService.createAccountForAnotherUser(email: email.trimmed,
                                                               password: password) { newUserId in
-                // Written with the ADMIN's session -> rules check isAdmin().
                 try await service.createUserProfile(profile, userId: newUserId)
             }
-            successMessage = "Staff account created for \(profile.name). Share the temporary password with them privately."
+            successMessage = "\(role.displayName) account created for \(profile.name). Share the temporary password with them privately."
             return true
         } catch {
-            errorMessage = error.localizedDescription
+            if let fsError = error as? FirestoreServiceError, case .permissionDenied = fsError {
+                errorMessage = "Firebase permission denied. Please publish the updated Security Rules in your Firebase Console (Firestore Database → Rules → Publish)."
+            } else {
+                errorMessage = error.localizedDescription
+            }
             return false
         }
     }
 
-    // MARK: - Change role / active state
+    /// Legacy compatibility wrapper.
+    func createStaffAccount(name: String, email: String, staffId: String,
+                            password: String, by actor: AppUser?) async -> Bool {
+        await createUserAccount(role: .staff, name: name, email: email, idValue: staffId, password: password, by: actor)
+    }
 
-    func updateAccess(for user: AppUser, role: Role, isActive: Bool, by actor: AppUser?) async -> Bool {
+    // MARK: - Change active state (role changing disabled)
+
+    func updateActiveStatus(for user: AppUser, isActive: Bool, by actor: AppUser?) async -> Bool {
         errorMessage = nil
         successMessage = nil
         guard authorize(actor) else { return false }
         guard canEdit(user, actor: actor), let userId = user.id else {
-            errorMessage = "Administrator accounts can only be changed in the Firebase Console."
-            return false
-        }
-        guard role != .admin else {
-            errorMessage = "Admin privileges can only be granted in the Firebase Console."
+            errorMessage = "You cannot deactivate your own account."
             return false
         }
 
@@ -153,8 +184,8 @@ final class UserManagementViewModel: ObservableObject {
         defer { isWorking = false }
 
         do {
-            try await firestoreService.updateUserAccess(userId: userId, role: role, isActive: isActive)
-            successMessage = "\(user.name) updated."
+            try await firestoreService.updateUserActiveStatus(userId: userId, isActive: isActive)
+            successMessage = "\(user.name) is now \(isActive ? "active" : "deactivated")."
             return true
         } catch {
             errorMessage = error.localizedDescription

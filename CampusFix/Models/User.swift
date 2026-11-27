@@ -53,9 +53,13 @@ enum Role: String, Codable, CaseIterable, Identifiable, BadgeDisplayable {
         }
     }
 
-    /// Label for the `studentId` field (staff and admins use it as a staff ID).
+    /// Label for the ID field based on the user's role.
     var idFieldLabel: String {
-        self == .student ? "Student ID" : "Staff ID"
+        switch self {
+        case .student: return "Student ID"
+        case .staff:   return "Staff ID"
+        case .admin:   return "Admin ID"
+        }
     }
 
     /// The permission table. One place that answers "can this role do X?".
@@ -71,7 +75,7 @@ enum Role: String, Codable, CaseIterable, Identifiable, BadgeDisplayable {
             return [.viewAssignedTasks, .updateAssignedTask]
         case .admin:
             return [.manageComplaints, .assignComplaints, .changePriority,
-                    .manageUsers, .viewStatistics, .seedSampleData]
+                    .manageUsers, .viewStatistics]
         }
     }
 }
@@ -90,7 +94,6 @@ enum Permission {
     case changePriority       // change a complaint's priority
     case manageUsers          // create staff accounts, change roles, deactivate users
     case viewStatistics       // admin dashboard statistics
-    case seedSampleData       // demo tool
 }
 
 // MARK: - AppUser
@@ -104,12 +107,34 @@ struct AppUser: Codable, Identifiable {
 
     var name: String
     var email: String
-    var studentId: String          // student ID for students, staff ID for staff/admin
+    var studentId: String? = nil
+    var staffId: String? = nil
+    var adminId: String? = nil
     var role: Role
     /// Admins can deactivate accounts. Optional so older profiles without
     /// this field still decode (missing = active).
     var isActive: Bool? = nil
     @ServerTimestamp var createdAt: Date? = nil
+
+    init(id: String? = nil,
+         name: String,
+         email: String,
+         studentId: String? = nil,
+         staffId: String? = nil,
+         adminId: String? = nil,
+         role: Role,
+         isActive: Bool? = nil,
+         createdAt: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.email = email
+        self.studentId = studentId
+        self.staffId = staffId
+        self.adminId = adminId
+        self.role = role
+        self.isActive = isActive
+        self.createdAt = createdAt
+    }
 
     var isAdmin: Bool { role == .admin }
     var isStaff: Bool { role == .staff }
@@ -124,5 +149,22 @@ struct AppUser: Codable, Identifiable {
     /// First name for friendly greetings, e.g. "Welcome back, Rahim".
     var firstName: String {
         name.split(separator: " ").first.map(String.init) ?? name
+    }
+
+    /// Returns the ID corresponding to the user's role, with fallback for backward compatibility.
+    var displayId: String {
+        switch role {
+        case .student:
+            return studentId ?? staffId ?? adminId ?? ""
+        case .staff:
+            return staffId ?? studentId ?? adminId ?? ""
+        case .admin:
+            return adminId ?? studentId ?? staffId ?? ""
+        }
+    }
+
+    /// Validates that the required ID for this user's role is present and not empty.
+    var hasRequiredId: Bool {
+        !displayId.trimmed.isEmpty
     }
 }

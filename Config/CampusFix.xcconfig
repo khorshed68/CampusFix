@@ -18,3 +18,8 @@
 //
 
 #include? "../.env"
+
+// Disable explicitly built modules to avoid SDKExplicitPrecompiledModules cache corruption
+SWIFT_ENABLE_EXPLICIT_MODULES = NO
+CLANG_ENABLE_EXPLICIT_MODULES = NO
+

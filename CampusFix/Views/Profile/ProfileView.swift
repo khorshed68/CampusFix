@@ -23,10 +23,10 @@ struct ProfileView: View {
                             ProfileRow(iconName: "person.fill", label: "Name", value: user.name)
                             Divider()
                             ProfileRow(iconName: "envelope.fill", label: "Email", value: user.email)
-                            if user.isStudent || !user.studentId.isEmpty {
+                            if !user.displayId.isEmpty {
                                 Divider()
                                 ProfileRow(iconName: "number", label: user.role.idFieldLabel,
-                                           value: user.studentId)
+                                           value: user.displayId)
                             }
                             Divider()
                             ProfileRow(iconName: "person.badge.shield.checkmark.fill", label: "Role",

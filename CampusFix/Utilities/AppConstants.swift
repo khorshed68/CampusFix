@@ -47,7 +47,6 @@ enum AppConstants {
 
     // Local JSON resource files (in Resources/)
     static let campusDataFile = "campus_data"
-    static let sampleIssuesFile = "sample_issues"
 
     // Validation limits
     static let minPasswordLength = 6

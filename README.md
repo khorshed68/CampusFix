@@ -83,7 +83,6 @@ Campus maintenance problems often go unreported, get reported many times over, o
 | 5 | **Assign / reassign / unassign** a complaint to staff | `AssignStaffView.swift` |
 | 6 | Change status, **priority**, remarks and resolution notes | `AdminUpdateSheet.swift` |
 | 7 | **User Management**: list and filter users, create staff accounts, switch student ↔ staff, deactivate | `UserManagementView.swift`, `CreateStaffAccountView.swift` |
-| 8 | Demo tool: load sample complaints from JSON | `AdminDashboardView.swift` |
 
 ### Role permission matrix
 Defined once in `Role.can(_:)` (`Models/User.swift`) and mirrored in `firestore.rules`:
@@ -91,7 +90,7 @@ Defined once in `Role.can(_:)` (`Models/User.swift`) and mirrored in `firestore.
 | Permission | Student | Staff | Admin |
 |------------|:------:|:-----:|:-----:|
 | Register yourself | ✅ (as student only) | ❌ | ❌ |
-| Report complaint / upload photo | ✅ | ❌ | ✅ (seed tool) |
+| Report complaint / upload photo | ✅ | ❌ | ✅ |
 | View all complaints and statuses | ✅ | ✅ (read-only) | ✅ |
 | Upvote (once) | ✅ | ❌ | ❌ |
 | Accept assigned task | ❌ | ✅ own only | ❌ |
@@ -111,7 +110,7 @@ Defined once in `Role.can(_:)` (`Models/User.swift`) and mirrored in `firestore.
 | Auth | Firebase Authentication (email/password) |
 | Database | Cloud Firestore (real-time listeners) |
 | Images | ImgBB (free image hosting, REST API via `URLSession`) – only the public URL is stored in Firestore |
-| Local data | JSON (`campus_data.json`, `sample_issues.json`) decoded with `JSONDecoder` |
+| Local data | JSON (`campus_data.json`) decoded with `JSONDecoder` |
 | Architecture | MVVM |
 | Navigation | `NavigationStack` + `TabView` |
 | Concurrency | `async/await` |
@@ -218,7 +217,7 @@ CampusFix/                         ← open this folder on the Mac
 │   │   ├── IssueViewModel.swift     live complaint list, filter, sort, stats
 │   │   ├── ReportIssueViewModel.swift  form validation + submit
 │   │   ├── IssueDetailViewModel.swift  single complaint + upvote
-│   │   ├── AdminViewModel.swift     status/priority updates, assignment, sample data
+│   │   ├── AdminViewModel.swift     status/priority updates, assignment
 │   │   ├── StaffTaskViewModel.swift accept task, update progress (staff)
 │   │   └── UserManagementViewModel.swift  users list, create staff, roles, deactivate
 │   ├── Services/
@@ -240,8 +239,7 @@ CampusFix/                         ← open this folder on the Mac
 │   │   └── Components/      ImagePicker (delegate), FormComponents, BadgeView,
 │   │                        IssueCardView, CommonViews
 │   ├── Resources/
-│   │   ├── campus_data.json         buildings + categories
-│   │   └── sample_issues.json       demo complaints for the seed tool
+│   │   └── campus_data.json         buildings + categories
 │   ├── Utilities/
 │   │   ├── AppConstants.swift       colours, sizes, collection names
 │   │   └── Extensions.swift         String/Date/View/UIImage helpers
@@ -336,7 +334,6 @@ let campusData = try JSONDecoder().decode(CampusData.self, from: data)          
 **Where it's used:**
 - `ReportIssueViewModel.loadCampusData()` fills the **Building** and **Category** menus on the Report screen.
 - `IssueViewModel.loadCategories()` fills the **Category** filter on the All Issues screen.
-- `AdminViewModel.seedSampleIssues()` decodes `sample_issues.json` into `[SampleIssue]`, including the `IssuePriority` enum.
 
 **Error handling:** if the file is missing, can't be read, has the wrong format, or is empty, `JSONService` throws a `JSONServiceError` with a clear message. The app then shows a warning banner and falls back to `CampusData.fallback`, so it never crashes.
 
@@ -408,9 +405,6 @@ Staff can't register themselves. An admin provisions them in one of two ways:
 Choose your own passwords (6+ characters).
 
 (Firebase does not send email to these addresses, so made-up addresses are fine for a demo. **Don't** put the passwords in the code or in this README.)
-
-### Sample data
-After logging in as admin, open **Dashboard → Demo Tools → Add Sample Complaints**. This reads `sample_issues.json` and creates 5 real `Pending` complaints in Firestore. Each tap adds them again, so tap it once.
 
 ## 11. Screenshots Checklist
 

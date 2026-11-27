@@ -33,22 +33,23 @@ service cloud.firestore {
 
     // Signed in, has a profile, is NOT deactivated, and has this role.
     // Profiles created before `isActive` existed count as active.
+    // Handles case-insensitive role names ('admin', 'Admin') and bool/string isActive.
     function hasActiveRole(role) {
       return isSignedIn()
         && exists(userPath(request.auth.uid))
-        && me().role == role
-        && me().get('isActive', true) == true;
+        && (me().get('role', '').lower() == role.lower() || me().get('Role', '').lower() == role.lower())
+        && (me().get('isActive', true) == true || me().get('isActive', 'true') == 'true');
     }
 
     function isStudent() { return hasActiveRole('student'); }
-    function isStaff()   { return hasActiveRole('staff'); }
-    function isAdmin()   { return hasActiveRole('admin'); }
+    function isStaff()   { return hasActiveRole('staff') || hasActiveRole('maintenance staff'); }
+    function isAdmin()   { return hasActiveRole('admin') || hasActiveRole('administrator'); }
 
     // Is `uid` an active maintenance staff member? (used for assignment)
     function isActiveStaffUser(uid) {
       return exists(userPath(uid))
-        && get(userPath(uid)).data.role == 'staff'
-        && get(userPath(uid)).data.get('isActive', true) == true;
+        && (get(userPath(uid)).data.get('role', '').lower() in ['staff', 'maintenance staff'])
+        && (get(userPath(uid)).data.get('isActive', true) == true || get(userPath(uid)).data.get('isActive', 'true') == 'true');
     }
 
     function changedKeys() {
@@ -58,8 +59,20 @@ service cloud.firestore {
     function validProfileFields() {
       return request.resource.data.name is string
         && request.resource.data.name.size() >= 3
-        && request.resource.data.studentId is string
-        && request.resource.data.get('isActive', true) is bool;
+        && (
+             (request.resource.data.role.lower() == 'student'
+               && request.resource.data.get('studentId', '') is string
+               && request.resource.data.get('studentId', '').size() >= 3)
+             ||
+             (request.resource.data.role.lower() == 'staff'
+               && request.resource.data.get('staffId', '') is string
+               && request.resource.data.get('staffId', '').size() >= 3)
+             ||
+             (request.resource.data.role.lower() == 'admin'
+               && request.resource.data.get('adminId', '') is string
+               && request.resource.data.get('adminId', '').size() >= 3)
+           )
+        && (request.resource.data.get('isActive', true) is bool || request.resource.data.get('isActive', 'true') is string);
     }
 
     // =================================================================
@@ -71,35 +84,32 @@ service cloud.firestore {
       allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
 
       allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['name', 'email', 'studentId', 'role', 'isActive', 'createdAt'])
-        && request.resource.data.keys().hasAll(['name', 'email', 'studentId', 'role'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'studentId', 'staffId', 'adminId', 'role', 'isActive', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'email', 'role'])
         && validProfileFields()
         && (
              // (a) Student self-registration: only for yourself, ONLY as student, active.
              (request.auth.uid == userId
-               && request.resource.data.role == 'student'
-               && request.resource.data.get('isActive', true) == true
+               && request.resource.data.role.lower() == 'student'
+               && (request.resource.data.get('isActive', true) == true || request.resource.data.get('isActive', 'true') == 'true')
                && request.resource.data.email == request.auth.token.email.lower())
              ||
-             // (b) Trusted provisioning: an ADMIN creates a STAFF profile for someone else.
+             // (b) Trusted provisioning: an ADMIN can create student, staff, or admin accounts.
              (isAdmin()
                && request.auth.uid != userId
-               && request.resource.data.role == 'staff')
+               && request.resource.data.role.lower() in ['student', 'staff', 'admin'])
            );
 
       // (a) Anyone may edit their own name / ID. Role, email, isActive are locked.
       allow update: if isSignedIn()
         && request.auth.uid == userId
-        && changedKeys().hasOnly(['name', 'studentId'])
+        && changedKeys().hasOnly(['name', 'studentId', 'staffId', 'adminId'])
         && validProfileFields();
 
-      // (b) Admin manages OTHER non-admin accounts: role student <-> staff, active flag.
-      //     Nobody can grant or remove admin from the app.
+      // (b) Admin manages OTHER accounts: activate/deactivate ONLY. Role changing is disabled.
       allow update: if isAdmin()
         && request.auth.uid != userId
-        && resource.data.role != 'admin'
-        && changedKeys().hasOnly(['role', 'isActive'])
-        && request.resource.data.role in ['student', 'staff']
+        && changedKeys().hasOnly(['isActive'])
         && request.resource.data.get('isActive', true) is bool;
 
       allow delete: if false;
@@ -113,7 +123,7 @@ service cloud.firestore {
       // Every signed-in user can see all complaints (public statuses).
       allow read: if isSignedIn();
 
-      // Students report complaints (admins may too, for the demo seed tool).
+      // Students report complaints (admins may too).
       // A new complaint must use the default values and contain NO assignment fields.
       allow create: if (isStudent() || isAdmin())
         && request.resource.data.reportedBy == request.auth.uid

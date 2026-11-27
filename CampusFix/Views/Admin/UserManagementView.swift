@@ -14,7 +14,8 @@ struct UserManagementView: View {
 
     @State private var roleFilter: Role? = nil
     @State private var searchText = ""
-    @State private var isShowingCreateStaff = false
+    @State private var accountCreationRole: Role? = nil
+    @State private var isShowingRoleSelection = false
     @State private var editingUser: AppUser?
 
     var body: some View {
@@ -91,14 +92,28 @@ struct UserManagementView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
-                        isShowingCreateStaff = true
+                        if let role = roleFilter {
+                            accountCreationRole = role
+                        } else {
+                            isShowingRoleSelection = true
+                        }
                     } label: {
-                        Label("New Staff Account", systemImage: "person.badge.plus")
+                        Image(systemName: "plus")
                     }
+                    .accessibilityLabel("Create New Account")
                 }
             }
-            .sheet(isPresented: $isShowingCreateStaff) {
-                CreateStaffAccountView(viewModel: viewModel)
+            .confirmationDialog("Create New Account", isPresented: $isShowingRoleSelection, titleVisibility: .visible) {
+                Button("New Student Account") { accountCreationRole = .student }
+                Button("New Staff Account") { accountCreationRole = .staff }
+                Button("New Admin Account") { accountCreationRole = .admin }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Select the type of account to create:")
+            }
+            .sheet(item: $accountCreationRole) { role in
+                CreateUserAccountView(role: role, viewModel: viewModel, actor: authViewModel.currentUser)
+                    .environmentObject(authViewModel)
             }
             .sheet(item: $editingUser) { user in
                 UserAccessSheet(user: user, viewModel: viewModel)
@@ -147,7 +162,7 @@ private struct UserRow: View {
     }
 }
 
-// MARK: - Change role / activation
+// MARK: - Change activation (role changing disabled)
 
 private struct UserAccessSheet: View {
     let user: AppUser
@@ -156,18 +171,16 @@ private struct UserAccessSheet: View {
     @EnvironmentObject private var authViewModel: AuthViewModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var role: Role
     @State private var isActive: Bool
 
     init(user: AppUser, viewModel: UserManagementViewModel) {
         self.user = user
         self.viewModel = viewModel
-        _role = State(initialValue: user.role)
         _isActive = State(initialValue: user.isAccountActive)
     }
 
     private var canEdit: Bool { viewModel.canEdit(user, actor: authViewModel.currentUser) }
-    private var hasChanges: Bool { role != user.role || isActive != user.isAccountActive }
+    private var hasChanges: Bool { isActive != user.isAccountActive }
 
     var body: some View {
         NavigationStack {
@@ -175,26 +188,23 @@ private struct UserAccessSheet: View {
                 Section("Account") {
                     LabeledContent("Name", value: user.name)
                     LabeledContent("Email", value: user.email)
-                    LabeledContent(user.role.idFieldLabel, value: user.studentId.isEmpty ? "—" : user.studentId)
+                    LabeledContent(user.role.idFieldLabel, value: user.displayId.isEmpty ? "—" : user.displayId)
+                    LabeledContent("Role", value: user.role.displayName)
                 }
 
                 if canEdit {
                     Section {
-                        Picker("Role", selection: $role) {
-                            Text(Role.student.displayName).tag(Role.student)
-                            Text(Role.staff.displayName).tag(Role.staff)
-                        }
                         Toggle("Account active", isOn: $isActive)
                     } header: {
                         Text("Access")
                     } footer: {
-                        Text("Deactivated users are signed out of the app immediately and are blocked by the security rules. Admin privileges can only be granted in the Firebase Console.")
+                        Text("Deactivated users are signed out of the app immediately and are blocked by the security rules. User roles cannot be changed once created.")
                     }
                 } else {
                     Section {
                         Label(user.id == authViewModel.currentUser?.id
-                              ? "You can't change your own account here."
-                              : "Administrator accounts are managed in the Firebase Console.",
+                              ? "You can't deactivate your own account."
+                              : "This account cannot be edited.",
                               systemImage: "lock.fill")
                             .font(.subheadline)
                             .foregroundStyle(AppTheme.textSecondary)
@@ -218,8 +228,8 @@ private struct UserAccessSheet: View {
                         } else {
                             Button("Save") {
                                 Task {
-                                    if await viewModel.updateAccess(for: user, role: role, isActive: isActive,
-                                                                    by: authViewModel.currentUser) {
+                                    if await viewModel.updateActiveStatus(for: user, isActive: isActive,
+                                                                         by: authViewModel.currentUser) {
                                         dismiss()
                                     }
                                 }

@@ -2,9 +2,8 @@
 //  CampusData.swift
 //  CampusFix
 //
-//  Codable models that match Resources/campus_data.json and
-//  Resources/sample_issues.json exactly. JSONDecoder uses the property
-//  names to find the matching JSON keys.
+//  Codable models that match Resources/campus_data.json.
+//  JSONDecoder uses the property names to find the matching JSON keys.
 //
 
 import Foundation
@@ -23,12 +22,3 @@ struct CampusData: Codable {
     )
 }
 
-/// One entry of sample_issues.json (used by the admin "seed sample data" tool).
-struct SampleIssue: Codable {
-    let title: String
-    let description: String
-    let category: String
-    let building: String
-    let location: String
-    let priority: IssuePriority   // decoded from "Low" / "Medium" / "High" / "Critical"
-}

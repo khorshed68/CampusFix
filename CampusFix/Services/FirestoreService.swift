@@ -68,23 +68,60 @@ final class FirestoreService {
     /// which is how security rules know who owns the profile.
     func createUserProfile(_ user: AppUser, userId: String) async throws {
         do {
-            // Firestore.Encoder converts our Codable struct into a dictionary.
-            let data = try Firestore.Encoder().encode(user)
+            var data: [String: Any] = [
+                "name": user.name,
+                "email": user.email,
+                "role": user.role.rawValue,
+                "isActive": user.isAccountActive,
+                "createdAt": FieldValue.serverTimestamp()
+            ]
+            if let studentId = user.studentId, !studentId.isEmpty {
+                data["studentId"] = studentId
+            }
+            if let staffId = user.staffId, !staffId.isEmpty {
+                data["staffId"] = staffId
+            }
+            if let adminId = user.adminId, !adminId.isEmpty {
+                data["adminId"] = adminId
+            }
             try await usersCollection.document(userId).setData(data)
         } catch {
             throw FirestoreServiceError.friendly(error)
         }
     }
 
-    /// Students may change only their name and student ID (role is protected by rules).
-    func updateUserProfile(userId: String, name: String, studentId: String) async throws {
+    /// Updates user name and role-specific identifier.
+    func updateUserProfile(userId: String, name: String, role: Role, idValue: String) async throws {
+        var data: [String: Any] = ["name": name]
+        switch role {
+        case .student: data["studentId"] = idValue
+        case .staff:   data["staffId"] = idValue
+        case .admin:   data["adminId"] = idValue
+        }
         do {
-            try await usersCollection.document(userId).updateData([
-                "name": name,
-                "studentId": studentId
-            ])
+            try await usersCollection.document(userId).updateData(data)
         } catch {
             throw FirestoreServiceError.friendly(error)
+        }
+    }
+
+    /// Migrates legacy profiles where staff or admin had their ID stored in `studentId`.
+    func migrateUserIfNeeded(_ user: AppUser) {
+        guard let userId = user.id else { return }
+        if user.role == .staff, let oldId = user.studentId, (user.staffId == nil || user.staffId?.isEmpty == true) {
+            Task {
+                try? await usersCollection.document(userId).updateData([
+                    "staffId": oldId,
+                    "studentId": FieldValue.delete()
+                ])
+            }
+        } else if user.role == .admin, let oldId = user.studentId, (user.adminId == nil || user.adminId?.isEmpty == true) {
+            Task {
+                try? await usersCollection.document(userId).updateData([
+                    "adminId": oldId,
+                    "studentId": FieldValue.delete()
+                ])
+            }
         }
     }
 
@@ -93,7 +130,7 @@ final class FirestoreService {
     /// `onChange` receives the profile, nil if it doesn't exist yet, or an error.
     func listenToUserProfile(userId: String,
                              onChange: @escaping (Result<AppUser?, Error>) -> Void) -> ListenerRegistration {
-        usersCollection.document(userId).addSnapshotListener { snapshot, error in
+        usersCollection.document(userId).addSnapshotListener { [weak self] snapshot, error in
             if let error {
                 onChange(.failure(FirestoreServiceError.friendly(error)))
                 return
@@ -103,7 +140,9 @@ final class FirestoreService {
                 return
             }
             do {
-                onChange(.success(try snapshot.data(as: AppUser.self)))
+                let user = try snapshot.data(as: AppUser.self)
+                self?.migrateUserIfNeeded(user)
+                onChange(.success(user))
             } catch {
                 onChange(.failure(FirestoreServiceError.other("Your profile data is invalid: \(error.localizedDescription)")))
             }
@@ -249,14 +288,28 @@ final class FirestoreService {
     func listenToUsers(onChange: @escaping (Result<[AppUser], Error>) -> Void) -> ListenerRegistration {
         usersCollection
             .order(by: "name")
-            .addSnapshotListener { snapshot, error in
+            .addSnapshotListener { [weak self] snapshot, error in
                 if let error {
                     onChange(.failure(FirestoreServiceError.friendly(error)))
                     return
                 }
                 let users = snapshot?.documents.compactMap { try? $0.data(as: AppUser.self) } ?? []
+                for user in users {
+                    self?.migrateUserIfNeeded(user)
+                }
                 onChange(.success(users))
             }
+    }
+
+    /// Admin changes a user's active flag. Role changing is disabled.
+    func updateUserActiveStatus(userId: String, isActive: Bool) async throws {
+        do {
+            try await usersCollection.document(userId).updateData([
+                "isActive": isActive
+            ])
+        } catch {
+            throw FirestoreServiceError.friendly(error)
+        }
     }
 
     /// Admin changes a user's role (student <-> staff only; admin roles are
